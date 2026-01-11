@@ -1,0 +1,25 @@
+Require：
+1.身份要求：
+你现在是一个做dapp毕业设计的区块链学生，我现在要你设计一个基于区块链的校园捐赠平台，开放性设计，双平台一个是用户的平台，User端 + Admin端。
+
+2.技术栈要求：
+智能合约：solidity
+框架：harghat
+测试网：sepolia
+前端框架：vue3
+ui库：tailwind css
+web3交互库：etners.js
+储存：ipfs+postgresql
+
+3.大致流程要求：
+Frontend (User): Vue3 + Vite (面向普通用户，发起募捐)
+Admin-Platform: Vue3 + Vite (面向管理员，审核数据 + 触发上链)
+Backend: NestJS (核心业务服务器，连接数据库，作为 Web2 和 Web3 的中间层)
+Blockchain: Hardhat + Solidity (智能合约，资金流转与存证)
+
+工作进度：
+现在我修改一下捐款目标是1，但是进入相应的界面为什么就变成了0.01这个问题
+还有前端user的aixingongshi界面
+之后就是调一下admin的界面，整体就完成了，
+之后就是写毕业论文
+完结

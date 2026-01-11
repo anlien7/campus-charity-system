@@ -1,0 +1,200 @@
+这是一个非常严谨的要求。既然我们要严格对齐现有的 Vue 前端功能点（User端 + Admin端），我们需要设计一套**“链上（Blockchain）与链下（Backend）”**紧密配合的混合架构流程。
+
+这个流程设计的核心原则是：智能合约是资金和核心状态的“唯一真理源”，后端数据库是提升体验的“查询加速层”。
+
+以下是严格按照你的功能点拆解的详细全栈流程图。
+
+🧱 核心架构数据流向
+写操作 (Write)：前端直接与 MetaMask/智能合约 交互（去中心化）。
+
+读操作 (Read)：前端优先读取 后端 API (PostgreSQL)（速度快、支持搜索），关键资金数据直接回读 链上合约（防篡改）。
+
+同步 (Sync)：后端通过 Indexer (监听器) 实时把链上数据同步到数据库。
+
+1. 模块一：身份认证与登录 (Auth Flow)
+涉及页面： NavBar.vue (连接钱包), UserDrawer.vue (个人中心)
+
+连接钱包：
+
+用户点击“连接钱包”。
+
+前端调用 window.ethereum.request({ method: 'eth_requestAccounts' })。
+
+获取 0x... 地址，存入 Pinia Store。
+
+身份签名 (SIWE - Sign In With Ethereum)：
+
+为了让后端知道“你是这个地址的主人”，从而允许你上传图片或修改资料。
+
+前端请求后端获取 nonce（随机数）。
+
+前端调用 MetaMask 对消息进行签名：Sign("我是0x...，我要登录校园公益，Nonce: 123456")。
+
+后端验证签名 -> 发放 JWT Token。
+
+结果：用户登录成功，拥有后端 API 访问权限。
+
+2. 模块二：发起求助 (Create Campaign)
+涉及页面： HelpView.vue (User端)
+
+这是一个典型的 “先存内容 (IPFS)，后上链 (Blockchain)” 的流程。
+
+Step 1: 上传证据材料 (前端 -> 后端/IPFS)
+
+用户填写表单：标题、故事、目标金额、上传医院证明图片。
+
+前端调用后端 API POST /upload 上传图片。
+
+后端将图片上传至 IPFS (Pinata)，获得图片 CID (如 QmImage...)。
+
+后端将标题、故事、图片CID 打包成一个 JSON 文件，再次上传 IPFS，获得 元数据 CID (如 QmMetadata...)。
+
+返回：前端拿到 QmMetadata...。
+
+Step 2: 链上立项 (前端 -> 合约)
+
+前端调用合约方法：
+
+Solidity
+
+createCampaign(targetAmount, deadline, "QmMetadata...");
+MetaMask 弹出，用户确认支付 Gas 费。
+
+交易确认，合约抛出事件 CampaignCreated(id, creator, cid...)。
+
+Step 3: 数据同步 (链 -> 后端)
+
+后端的 Indexer (监听器) 捕获到 CampaignCreated 事件。
+
+后端解析事件参数，去 IPFS 下载 QmMetadata... 里的标题和故事。
+
+入库：在 PostgreSQL campaigns 表中创建一条记录，状态标记为 Pending (待审核)。
+
+3. 模块三：审核流程 (Audit Flow)
+涉及页面： AuditView.vue (Admin端), MyRequestsView.vue (User端)
+
+Step 1: 管理员查看 (Admin前端 -> 后端)
+
+管理员进入“审核控制台”。
+
+调用 API GET /admin/campaigns?status=Pending。
+
+后端返回待审核列表（从数据库读）。
+
+Step 2: 执行审核 (Admin前端 -> 合约)
+
+管理员点击“通过”或“驳回”。
+
+前端调用合约方法：
+
+Solidity
+
+// 1=Active, 2=Rejected
+reviewCampaign(campaignId, 1); 
+MetaMask 弹出，管理员确认 Gas。
+
+合约抛出事件 CampaignStatusChanged(id, newStatus)。
+
+Step 3: 状态同步与通知
+
+后端 Indexer 捕获事件 -> 更新数据库状态。
+
+通知：后端在 notifications 表插入一条消息：“您的项目已通过审核”。
+
+用户在 NavBar 的铃铛里看到红点。
+
+4. 模块四：捐赠流程 (Donate Flow)
+涉及页面： DonateView.vue (列表), ProjectDetailView.vue (详情)
+
+Step 1: 展示项目
+
+用户浏览列表，前端调用 API GET /campaigns (支持搜索、筛选)。
+
+亮点：进入详情页时，前端会同时发起两个请求：
+
+查后端：获取故事、图片、历史记录（快）。
+
+查合约：campaigns(id) 获取实时的 raisedAmount（确保资金数据绝对真实）。
+
+Step 2: 发起捐赠 (前端 -> 合约)
+
+用户点击“立即捐赠”，输入 0.1 ETH。
+
+前端调用合约：
+
+Solidity
+
+donate(campaignId) { value: 0.1 ETH }
+资金直接进入合约地址托管。
+
+合约抛出事件 DonationReceived(id, donor, amount)。
+
+Step 3: 实时反馈
+
+后端 Indexer 捕获事件 -> 写入 donations 表 -> 增加该项目的 raised_amount 统计字段。
+
+通知：给项目发起人发通知：“收到爱心捐赠 0.1 ETH”。
+
+5. 模块五：资金提现 (Withdraw Flow)
+涉及页面： MyFunds.vue (User端), WithdrawAudit.vue (Admin端)
+
+这是区块链公益最关键的**“资金监管”环节，分为“申请-审批-拨款”**三步。
+
+Step 1: 发起提现申请 (User前端 -> 合约)
+
+用户在个人中心点击“申请提现”，填写用途（如“支付一期手术费”）。
+
+前端调用合约：
+
+Solidity
+
+requestWithdraw(campaignId, amount, "支付手术费");
+合约存储请求，抛出 WithdrawRequested。
+
+Step 2: 管理员审核资金 (Admin前端 -> 后端 + 合约)
+
+管理员看到提现申请（后端同步了 WithdrawRequested 事件）。
+
+管理员线下或电话核实（可选）。
+
+管理员点击“批准拨款”。
+
+前端调用合约：
+
+Solidity
+
+approveWithdraw(requestId);
+合约内部逻辑：address(this).transfer(user, amount)。资金直接从合约自动划转给用户钱包，无需管理员手动转账。
+
+Step 3: 完结通知
+
+后端捕获 WithdrawApproved -> 更新数据库 -> 通知用户“资金已到账”。
+
+6. 模块六：爱心反馈与动态 (Feedback Loop)
+涉及页面： ProjectDetailView.vue (时间轴), MyRequestsView.vue (发布动态)
+
+Step 1: 发布进展 (User前端 -> 后端)
+
+用户点击“发布动态”，上传“手术成功”的照片和文字。
+
+这部分数据不需要上链（为了省 Gas 费），直接存入后端数据库 project_updates 表即可。
+
+技术选择：当然，也可以选择把这些更新内容的 Hash 上链做存证，但为了毕设演示流畅度，存数据库+IPFS图片即可。
+
+Step 2: 展示时间轴
+
+详情页的“项目进展”Tab，混合展示两种数据：
+
+系统节点（链上数据）：立项时间、审核通过时间、提现拨款时间。
+
+用户动态（链下数据）：用户自己发的图文更新。
+
+
+
+
+
+
+
+
+
+
